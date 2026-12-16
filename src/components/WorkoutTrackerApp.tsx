@@ -23,6 +23,7 @@ import type {
 import { ExpeditionCalendar } from "./ExpeditionCalendar";
 import { MountainArena } from "./MountainArena";
 import { SettingsModal } from "./SettingsModal";
+import { StatsSection } from "./StatsSection";
 import { TrainerModal } from "./TrainerModal";
 import { WorkoutCell } from "./WorkoutCell";
 
@@ -361,6 +362,14 @@ export function WorkoutTrackerApp() {
             today={data.today}
             startDate={data.settings.start_date}
             selectedDate={selectedDate}
+            onSelectDate={jumpToDate}
+          />
+
+          <StatsSection
+            logs={data.logs}
+            stats={data.stats}
+            startDate={data.settings.start_date}
+            today={data.today}
             onSelectDate={jumpToDate}
           />
 

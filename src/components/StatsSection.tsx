@@ -1,0 +1,460 @@
+"use client";
+
+import { useMemo } from "react";
+import { BarChart3, Crown, Flame, Trophy } from "lucide-react";
+import { CAMPS, nextCampLabel } from "@/lib/camps";
+import {
+  formatVolume,
+  heatmapWeeks,
+  personalRecords,
+  personTotals,
+  weeklyTrend,
+  type HeatCellState,
+} from "@/lib/stats";
+import type { Person, PersonStats, WorkoutLog } from "@/lib/types";
+
+interface StatsSectionProps {
+  logs: WorkoutLog[];
+  stats: Record<Person, PersonStats>;
+  startDate: string;
+  today: string;
+  onSelectDate: (isoDate: string) => void;
+}
+
+const PEOPLE: Array<{ person: Person; label: string }> = [
+  { person: "preetam", label: "Preetam" },
+  { person: "rahitya", label: "Rahitya" },
+];
+
+function accent(person: Person) {
+  return person === "preetam"
+    ? {
+        text: "text-amber-200",
+        bar: "bg-amber-400",
+        chip: "border-amber-400/40 bg-amber-500/10",
+        done: "bg-amber-400",
+      }
+    : {
+        text: "text-sky-200",
+        bar: "bg-sky-400",
+        chip: "border-sky-400/40 bg-sky-500/10",
+        done: "bg-sky-400",
+      };
+}
+
+function RaceBar({ stats }: { stats: Record<Person, PersonStats> }) {
+  return (
+    <div className="space-y-2.5">
+      {PEOPLE.map(({ person, label }) => {
+        const altitude = stats[person].altitude;
+        const pct = Math.min(100, (altitude / 180) * 100);
+        return (
+          <div key={person} className="flex items-center gap-3">
+            <span
+              className={`w-16 shrink-0 text-xs font-bold ${accent(person).text}`}
+            >
+              {label}
+            </span>
+            <div className="relative h-3 flex-1 overflow-visible rounded-full bg-[#16261f]">
+              {CAMPS.slice(1, -1).map((camp) => (
+                <span
+                  key={camp.altitude}
+                  title={camp.name}
+                  className="absolute top-1/2 h-4 w-px -translate-y-1/2 bg-emerald-100/35"
+                  style={{ left: `${(camp.altitude / 180) * 100}%` }}
+                />
+              ))}
+              <div
+                className={`h-full rounded-full ${accent(person).bar} transition-all duration-700`}
+                style={{ width: `${Math.max(pct, 1.5)}%` }}
+              />
+            </div>
+            <span className="w-24 shrink-0 text-right font-mono text-[11px] text-emerald-100/75">
+              {altitude.toFixed(1)} / 180
+            </span>
+          </div>
+        );
+      })}
+      <div className="flex justify-between pl-[76px] pr-[108px] text-[10px] font-medium text-emerald-100/50">
+        <span>Base Camp</span>
+        <span className="hidden sm:inline">Camp III · Halfway</span>
+        <span>Summit 🏔️</span>
+      </div>
+    </div>
+  );
+}
+
+function Heatmap({
+  person,
+  label,
+  logs,
+  startDate,
+  today,
+  onSelectDate,
+}: {
+  person: Person;
+  label: string;
+  logs: WorkoutLog[];
+  startDate: string;
+  today: string;
+  onSelectDate: (iso: string) => void;
+}) {
+  const weeks = useMemo(
+    () => heatmapWeeks(logs, person, startDate, today),
+    [logs, person, startDate, today],
+  );
+
+  const cellClass = (state: HeatCellState) => {
+    switch (state) {
+      case "done":
+        return accent(person).done;
+      case "rest":
+        return "bg-emerald-500/45";
+      case "missed":
+        return "bg-rose-500/35";
+      case "pending":
+        return "bg-amber-200/70 animate-pulse";
+      default:
+        return "bg-[#1d2f27]";
+    }
+  };
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <span className={`text-xs font-bold ${accent(person).text}`}>{label}</span>
+        <span className="text-[10px] text-emerald-100/55">
+          180 days · tap a day to open it
+        </span>
+      </div>
+      <div className="overflow-x-auto pb-1">
+        <div className="flex gap-[3px]">
+          {weeks.map((column, wi) => (
+            <div key={wi} className="flex flex-col gap-[3px]">
+              {column.map((cell, di) =>
+                cell ? (
+                  <button
+                    key={cell.iso}
+                    type="button"
+                    title={`Day ${cell.dayNumber} · ${cell.iso} · ${cell.state}`}
+                    aria-label={`Day ${cell.dayNumber}, ${cell.state}`}
+                    onClick={() => onSelectDate(cell.iso)}
+                    className={`h-3 w-3 shrink-0 rounded-[3px] transition-transform hover:scale-125 cursor-pointer ${cellClass(cell.state)} ${
+                      cell.iso === today ? "ring-1 ring-white/80" : ""
+                    }`}
+                  />
+                ) : (
+                  <span key={`empty-${wi}-${di}`} className="h-3 w-3 shrink-0" />
+                ),
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WeeklyChart({ logs, today }: { logs: WorkoutLog[]; today: string }) {
+  const weeks = useMemo(() => weeklyTrend(logs, today, 8), [logs, today]);
+  const max = Math.max(
+    1,
+    ...weeks.flatMap((w) => [w.preetamVolumeKg, w.rahityaVolumeKg]),
+  );
+  const hasVolume = weeks.some(
+    (w) => w.preetamVolumeKg > 0 || w.rahityaVolumeKg > 0,
+  );
+
+  if (!hasVolume) {
+    return (
+      <p className="text-xs text-emerald-100/60">
+        Log weights (kg) with your sets and reps and your weekly lifting volume
+        chart will appear here.
+      </p>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex h-32 items-end gap-2 sm:gap-3">
+        {weeks.map((week) => (
+          <div
+            key={week.weekStart}
+            className="flex flex-1 flex-col items-center gap-1.5"
+          >
+            <div className="flex h-24 w-full items-end justify-center gap-1">
+              <div
+                title={`Preetam · week of ${week.label} · ${formatVolume(week.preetamVolumeKg)} · ${week.preetamWorkouts} workouts`}
+                className="w-3 rounded-t bg-amber-400/90 transition-all duration-500 sm:w-4"
+                style={{
+                  height: `${Math.max(2, (week.preetamVolumeKg / max) * 100)}%`,
+                }}
+              />
+              <div
+                title={`Rahitya · week of ${week.label} · ${formatVolume(week.rahityaVolumeKg)} · ${week.rahityaWorkouts} workouts`}
+                className="w-3 rounded-t bg-sky-400/90 transition-all duration-500 sm:w-4"
+                style={{
+                  height: `${Math.max(2, (week.rahityaVolumeKg / max) * 100)}%`,
+                }}
+              />
+            </div>
+            <span className="whitespace-nowrap text-[10px] font-medium text-emerald-100/55">
+              {week.label}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 flex items-center gap-4 text-[11px] text-emerald-100/70">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> Preetam
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-sky-400" /> Rahitya
+        </span>
+        <span className="text-emerald-100/50">weekly volume (sets × reps × kg)</span>
+      </div>
+    </div>
+  );
+}
+
+function PrBoard({
+  person,
+  label,
+  logs,
+  today,
+}: {
+  person: Person;
+  label: string;
+  logs: WorkoutLog[];
+  today: string;
+}) {
+  const records = useMemo(
+    () => personalRecords(logs, person, today),
+    [logs, person, today],
+  );
+
+  return (
+    <div
+      className={`rounded-xl border bg-[#0d1915]/70 p-3.5 ${accent(person).chip}`}
+    >
+      <div className="mb-2.5 flex items-center gap-2">
+        <Trophy className={`h-4 w-4 ${accent(person).text}`} />
+        <span className={`text-sm font-bold ${accent(person).text}`}>
+          {label}&apos;s PRs
+        </span>
+      </div>
+      {records.length === 0 ? (
+        <p className="text-xs leading-relaxed text-emerald-100/60">
+          No weighted lifts logged yet. Add kg next to your sets and reps and
+          personal records will show up here automatically.
+        </p>
+      ) : (
+        <ul className="divide-y divide-[#22392f]">
+          {records.slice(0, 8).map((pr) => (
+            <li
+              key={pr.exercise}
+              className="flex items-center justify-between gap-2 py-2"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-xs font-semibold text-white">
+                    {pr.exercise}
+                  </span>
+                  {pr.isNew && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-500 px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide text-white">
+                      <Flame className="h-2.5 w-2.5" /> New PR
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-emerald-100/55">
+                  {pr.sets}×{pr.reps} · {pr.date}
+                  {pr.estOneRepMax ? ` · est. 1RM ${pr.estOneRepMax} kg` : ""}
+                </div>
+              </div>
+              <span className="shrink-0 font-mono text-sm font-bold text-white">
+                {pr.weightKg}
+                <span className="text-[10px] font-medium text-emerald-100/60">
+                  {" "}
+                  kg
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function StatsSection({
+  logs,
+  stats,
+  startDate,
+  today,
+  onSelectDate,
+}: StatsSectionProps) {
+  const totals = useMemo(
+    () => ({
+      preetam: personTotals(logs, "preetam"),
+      rahitya: personTotals(logs, "rahitya"),
+    }),
+    [logs],
+  );
+
+  const leader =
+    stats.preetam.altitude === stats.rahitya.altitude
+      ? null
+      : stats.preetam.altitude > stats.rahitya.altitude
+        ? "Preetam"
+        : "Rahitya";
+  const gap = Math.abs(stats.preetam.altitude - stats.rahitya.altitude);
+
+  return (
+    <section
+      id="stats"
+      aria-label="Expedition stats"
+      className="rounded-2xl border border-[#345143]/75 bg-[#0f1d18]/80 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#274035] pb-3">
+        <div className="flex items-center gap-2">
+          <BarChart3 className="h-4 w-4 text-emerald-300" />
+          <h3
+            className="text-sm font-bold tracking-wide text-white"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Expedition Stats
+          </h3>
+        </div>
+        {leader ? (
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+            <Crown className="h-3.5 w-3.5" />
+            {leader} leads by {gap.toFixed(1)} steps
+          </span>
+        ) : (
+          <span className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+            Dead even — nobody blink first
+          </span>
+        )}
+      </div>
+
+      <div className="mt-4">
+        <RaceBar stats={stats} />
+      </div>
+
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {PEOPLE.map(({ person, label }) => {
+          const t = totals[person];
+          const s = stats[person];
+          return (
+            <div
+              key={person}
+              className={`rounded-xl border bg-[#0d1915]/70 p-3.5 ${accent(person).chip}`}
+            >
+              <div className="flex items-baseline justify-between">
+                <span className={`text-sm font-bold ${accent(person).text}`}>
+                  {label}
+                </span>
+                <span className="text-[11px] text-emerald-100/60">
+                  ⛺ {nextCampLabel(s.altitude)}
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-4 gap-2 text-center">
+                <div>
+                  <div className="font-mono text-base font-bold text-white">
+                    {s.totalWorkouts}
+                  </div>
+                  <div className="text-[10px] font-medium text-emerald-100/55">
+                    workouts
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono text-base font-bold text-white">
+                    {s.consistencyPct}%
+                  </div>
+                  <div className="text-[10px] font-medium text-emerald-100/55">
+                    consistency
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono text-base font-bold text-white">
+                    {formatVolume(t.totalVolumeKg)}
+                  </div>
+                  <div className="text-[10px] font-medium text-emerald-100/55">
+                    total volume
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono text-base font-bold text-white">
+                    {t.totalReps.toLocaleString("en-IN")}
+                  </div>
+                  <div className="text-[10px] font-medium text-emerald-100/55">
+                    total reps
+                  </div>
+                </div>
+              </div>
+              {t.biggestDayDate && (
+                <div className="mt-2.5 text-center text-[11px] text-emerald-100/60">
+                  Biggest day:{" "}
+                  <span className="font-semibold text-emerald-100">
+                    {formatVolume(t.biggestDayKg)}
+                  </span>{" "}
+                  on {t.biggestDayDate}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-6 space-y-5">
+        {PEOPLE.map(({ person, label }) => (
+          <Heatmap
+            key={person}
+            person={person}
+            label={`${label} — consistency`}
+            logs={logs}
+            startDate={startDate}
+            today={today}
+            onSelectDate={onSelectDate}
+          />
+        ))}
+        <div className="flex flex-wrap items-center gap-3 text-[10px] text-emerald-100/60">
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-[3px] bg-amber-400" /> Preetam done
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-[3px] bg-sky-400" /> Rahitya done
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-[3px] bg-emerald-500/45" /> Rest
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-[3px] bg-rose-500/35" /> Missed
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-[3px] bg-[#1d2f27]" /> Ahead
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-6">
+        <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-emerald-100/70">
+          Weekly lifting volume
+        </h4>
+        <WeeklyChart logs={logs} today={today} />
+      </div>
+
+      <div className="mt-6 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {PEOPLE.map(({ person, label }) => (
+          <PrBoard
+            key={person}
+            person={person}
+            label={label}
+            logs={logs}
+            today={today}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
