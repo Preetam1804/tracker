@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Dumbbell,
   Loader2,
   Moon,
@@ -21,6 +22,10 @@ interface WorkoutCellProps {
   isSelected: boolean;
   log: WorkoutLog | undefined;
   isSaving: boolean;
+  /** Exercises from this person's most recent earlier workout, for one-tap copy. */
+  previousExercises?: ExerciseEntry[];
+  /** Exercise names this person has logged before, for autocomplete. */
+  knownExercises?: string[];
   onSave: (payload: {
     person: Person;
     log_date: string;
@@ -30,32 +35,77 @@ interface WorkoutCellProps {
   }) => Promise<void>;
 }
 
-const QUICK_TEMPLATES: Array<{ label: string; exercises: Array<Omit<ExerciseEntry, "id">> }> = [
+type TemplateExercise = Omit<ExerciseEntry, "id">;
+
+const QUICK_TEMPLATES: Array<{ label: string; exercises: TemplateExercise[] }> = [
   {
-    label: "Upper / Push",
+    label: "Push",
     exercises: [
-      { name: "Push-ups / Bench Press", sets: "3", reps: "12" },
-      { name: "Shoulder Press", sets: "3", reps: "10" },
+      { name: "Bench Press", sets: "4", reps: "8", weight: "" },
+      { name: "Incline DB Press", sets: "3", reps: "10", weight: "" },
+      { name: "Shoulder Press", sets: "3", reps: "10", weight: "" },
+      { name: "Lateral Raises", sets: "3", reps: "15", weight: "" },
+      { name: "Tricep Pushdown", sets: "3", reps: "12", weight: "" },
     ],
   },
   {
-    label: "Lower / Legs",
+    label: "Pull",
     exercises: [
-      { name: "Squats", sets: "4", reps: "12" },
-      { name: "Lunges", sets: "3", reps: "10" },
+      { name: "Deadlift", sets: "4", reps: "6", weight: "" },
+      { name: "Pull-ups / Lat Pulldown", sets: "4", reps: "10", weight: "" },
+      { name: "Barbell Row", sets: "3", reps: "10", weight: "" },
+      { name: "Face Pulls", sets: "3", reps: "15", weight: "" },
+      { name: "Bicep Curls", sets: "3", reps: "12", weight: "" },
+    ],
+  },
+  {
+    label: "Legs",
+    exercises: [
+      { name: "Squats", sets: "4", reps: "8", weight: "" },
+      { name: "Romanian Deadlift", sets: "3", reps: "10", weight: "" },
+      { name: "Leg Press", sets: "3", reps: "12", weight: "" },
+      { name: "Lunges", sets: "3", reps: "10", weight: "" },
+      { name: "Calf Raises", sets: "4", reps: "15", weight: "" },
+    ],
+  },
+  {
+    label: "Upper Body",
+    exercises: [
+      { name: "Bench Press", sets: "4", reps: "8", weight: "" },
+      { name: "Barbell Row", sets: "4", reps: "10", weight: "" },
+      { name: "Shoulder Press", sets: "3", reps: "10", weight: "" },
+      { name: "Lat Pulldown", sets: "3", reps: "12", weight: "" },
+      { name: "Bicep Curls", sets: "2", reps: "12", weight: "" },
+      { name: "Tricep Pushdown", sets: "2", reps: "12", weight: "" },
+    ],
+  },
+  {
+    label: "Full Body",
+    exercises: [
+      { name: "Squats", sets: "4", reps: "8", weight: "" },
+      { name: "Bench Press", sets: "4", reps: "8", weight: "" },
+      { name: "Barbell Row", sets: "3", reps: "10", weight: "" },
+      { name: "Romanian Deadlift", sets: "3", reps: "10", weight: "" },
+      { name: "Plank", sets: "3", reps: "60 sec", weight: "" },
     ],
   },
   {
     label: "Cardio / Core",
     exercises: [
-      { name: "Skipping / Run", sets: "1", reps: "20 min" },
-      { name: "Plank", sets: "3", reps: "60 sec" },
+      { name: "Skipping / Run", sets: "1", reps: "20 min", weight: "" },
+      { name: "Plank", sets: "3", reps: "60 sec", weight: "" },
+      { name: "Hanging Leg Raises", sets: "3", reps: "12", weight: "" },
+      { name: "Russian Twists", sets: "3", reps: "20", weight: "" },
     ],
   },
 ];
 
 function makeId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function draftKey(person: Person, logDate: string) {
+  return `ascent180:draft:${person}:${logDate}`;
 }
 
 export function WorkoutCell({
@@ -65,10 +115,13 @@ export function WorkoutCell({
   isSelected,
   log,
   isSaving,
+  previousExercises = [],
+  knownExercises = [],
   onSave,
 }: WorkoutCellProps) {
   const isPreetam = person === "preetam";
   const label = isPreetam ? "Preetam" : "Rahitya";
+  const datalistId = `exercises-${person}-${logDate}`;
 
   const serverStatus: WorkoutStatus = log?.status ?? "pending";
   const serverExercises: ExerciseEntry[] = log?.exercises ?? [];
@@ -78,8 +131,55 @@ export function WorkoutCell({
   const [exercises, setExercises] = useState<ExerciseEntry[]>(serverExercises);
   const [notes, setNotes] = useState(serverNotes);
   const [dirty, setDirty] = useState(false);
+  const restoredDraftRef = useRef(false);
 
   const expanded = manualExpanded ?? (isToday || isSelected);
+
+  // Restore an unsaved draft (refresh / app closed mid-typing) once on mount.
+  useEffect(() => {
+    if (restoredDraftRef.current) return;
+    restoredDraftRef.current = true;
+    try {
+      const raw = window.localStorage.getItem(draftKey(person, logDate));
+      if (!raw) return;
+      const draft = JSON.parse(raw) as {
+        exercises?: ExerciseEntry[];
+        notes?: string;
+      };
+      const draftExercises = Array.isArray(draft.exercises) ? draft.exercises : [];
+      const draftNotes = typeof draft.notes === "string" ? draft.notes : "";
+      const differs =
+        JSON.stringify(draftExercises) !== JSON.stringify(serverExercises) ||
+        draftNotes !== serverNotes;
+      if (differs && (draftExercises.length > 0 || draftNotes.trim())) {
+        // localStorage is browser-only; restoring after mount keeps the
+        // first client render identical to SSR (no hydration mismatch).
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setExercises(draftExercises);
+        setNotes(draftNotes);
+        setDirty(true);
+      }
+    } catch {
+      // Corrupt draft — ignore it, server data wins.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Autosave the draft while editing; clear it once saved.
+  useEffect(() => {
+    try {
+      if (dirty) {
+        window.localStorage.setItem(
+          draftKey(person, logDate),
+          JSON.stringify({ exercises, notes }),
+        );
+      } else {
+        window.localStorage.removeItem(draftKey(person, logDate));
+      }
+    } catch {
+      // Storage full/blocked — drafting is best-effort only.
+    }
+  }, [dirty, exercises, notes, person, logDate]);
 
   const handleStatusToggle = async (nextStatus: WorkoutStatus) => {
     await onSave({
@@ -104,12 +204,15 @@ export function WorkoutCell({
   };
 
   const addExerciseRow = () => {
-    setExercises((prev) => [...prev, { id: makeId(), name: "", sets: "", reps: "" }]);
+    setExercises((prev) => [
+      ...prev,
+      { id: makeId(), name: "", sets: "", reps: "", weight: "" },
+    ]);
     setDirty(true);
     setManualExpanded(true);
   };
 
-  const applyTemplate = (template: Array<Omit<ExerciseEntry, "id">>) => {
+  const applyTemplate = (template: TemplateExercise[]) => {
     setExercises((prev) => [
       ...prev,
       ...template.map((t) => ({ ...t, id: makeId() })),
@@ -118,7 +221,20 @@ export function WorkoutCell({
     setManualExpanded(true);
   };
 
-  const updateExercise = (id: string, field: "name" | "sets" | "reps", value: string) => {
+  const copyPrevious = () => {
+    setExercises((prev) => [
+      ...prev,
+      ...previousExercises.map((ex) => ({ ...ex, id: makeId() })),
+    ]);
+    setDirty(true);
+    setManualExpanded(true);
+  };
+
+  const updateExercise = (
+    id: string,
+    field: "name" | "sets" | "reps" | "weight",
+    value: string,
+  ) => {
     setExercises((prev) =>
       prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)),
     );
@@ -237,8 +353,9 @@ export function WorkoutCell({
                       >
                         <Dumbbell className="h-3 w-3 text-emerald-300/70" />
                         <span>{ex.name || "Exercise"}</span>
-                        {(ex.sets || ex.reps) && (
+                        {(ex.sets || ex.reps || ex.weight) && (
                           <span className="font-mono text-[11px] text-amber-300">
+                            {ex.weight ? `${ex.weight}kg · ` : ""}
                             {ex.sets || "?"}×{ex.reps || "?"}
                           </span>
                         )}
@@ -252,7 +369,7 @@ export function WorkoutCell({
               </div>
             ) : (
               <p className="text-xs font-medium text-emerald-100/55 hover:text-emerald-100">
-                + Log exercises, sets, reps &amp; workout notes
+                + Log exercises, sets, reps, weight &amp; workout notes
               </p>
             )}
           </button>
@@ -265,6 +382,15 @@ export function WorkoutCell({
                 <span className="text-[11px] font-semibold text-emerald-100/65">
                   Quick add:
                 </span>
+                {previousExercises.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={copyPrevious}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/25 cursor-pointer"
+                  >
+                    <Copy className="h-3 w-3" /> Copy last workout
+                  </button>
+                )}
                 {QUICK_TEMPLATES.map((tpl) => (
                   <button
                     key={tpl.label}
@@ -278,27 +404,30 @@ export function WorkoutCell({
               </div>
             ) : (
               <div className="overflow-hidden rounded-lg border border-[#2c463a] bg-[#0a1410]">
-                <div className="grid grid-cols-[1fr_62px_72px_28px] gap-1.5 border-b border-[#253c31] bg-[#07100c] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-100/60">
+                <div className="grid grid-cols-[1fr_52px_58px_62px_28px] gap-1.5 border-b border-[#253c31] bg-[#07100c] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-100/60">
                   <span>Exercise</span>
                   <span className="text-center">Sets</span>
                   <span className="text-center">Reps</span>
+                  <span className="text-center">Kg</span>
                   <span />
                 </div>
                 <div className="divide-y divide-[#1a2c24] p-1.5 space-y-1">
                   {exercises.map((ex) => (
                     <div
                       key={ex.id}
-                      className="grid grid-cols-[1fr_62px_72px_28px] items-center gap-1.5 pt-1 first:pt-0"
+                      className="grid grid-cols-[1fr_52px_58px_62px_28px] items-center gap-1.5 pt-1 first:pt-0"
                     >
                       <input
                         type="text"
                         value={ex.name}
+                        list={datalistId}
                         onChange={(e) => updateExercise(ex.id, "name", e.target.value)}
                         placeholder="e.g. Squats"
                         className="w-full rounded border border-[#2a4338] bg-[#12221c] px-2 py-1 text-xs text-white placeholder:text-emerald-100/35 focus:border-emerald-400 focus:outline-none"
                       />
                       <input
                         type="text"
+                        inputMode="numeric"
                         value={ex.sets}
                         onChange={(e) => updateExercise(ex.id, "sets", e.target.value)}
                         placeholder="4"
@@ -309,6 +438,15 @@ export function WorkoutCell({
                         value={ex.reps}
                         onChange={(e) => updateExercise(ex.id, "reps", e.target.value)}
                         placeholder="10"
+                        className="w-full rounded border border-[#2a4338] bg-[#12221c] px-1.5 py-1 text-center font-mono text-xs font-bold text-white placeholder:text-emerald-100/35 focus:border-emerald-400 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={ex.weight ?? ""}
+                        onChange={(e) => updateExercise(ex.id, "weight", e.target.value)}
+                        placeholder="60"
+                        aria-label="Weight in kg"
                         className="w-full rounded border border-[#2a4338] bg-[#12221c] px-1.5 py-1 text-center font-mono text-xs font-bold text-white placeholder:text-emerald-100/35 focus:border-emerald-400 focus:outline-none"
                       />
                       <button
@@ -322,17 +460,36 @@ export function WorkoutCell({
                     </div>
                   ))}
                 </div>
+                {knownExercises.length > 0 && (
+                  <datalist id={datalistId}>
+                    {knownExercises.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                )}
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={addExerciseRow}
-              className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#385849] px-2.5 py-1 text-xs font-semibold text-emerald-100/80 hover:border-emerald-400 hover:text-white cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Exercise</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={addExerciseRow}
+                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#385849] px-2.5 py-1 text-xs font-semibold text-emerald-100/80 hover:border-emerald-400 hover:text-white cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Exercise</span>
+              </button>
+              {exercises.length > 0 && previousExercises.length > 0 && (
+                <button
+                  type="button"
+                  onClick={copyPrevious}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#385849] px-2.5 py-1 text-xs font-semibold text-emerald-100/80 hover:border-emerald-400 hover:text-white cursor-pointer"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy last workout</span>
+                </button>
+              )}
+            </div>
 
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-emerald-100/60">
@@ -345,14 +502,14 @@ export function WorkoutCell({
                   setNotes(e.target.value);
                   setDirty(true);
                 }}
-                placeholder={`Notes for ${label} (weights, feeling, personal bests...)`}
+                placeholder={`Notes for ${label} (feeling, personal bests, soreness...)`}
                 className="w-full resize-y rounded-lg border border-[#2a4338] bg-[#0a1410] px-2.5 py-1.5 text-xs text-emerald-50 placeholder:text-emerald-100/35 focus:border-emerald-400 focus:outline-none"
               />
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <span className="text-[11px] text-emerald-100/60">
-                {dirty ? "Unsaved edits" : "Synced"}
+                {dirty ? "Unsaved edits (draft auto-saved)" : "Synced"}
               </span>
               <button
                 type="button"

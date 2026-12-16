@@ -99,8 +99,18 @@ function normalizeExercises(input: unknown): ExerciseEntry[] {
         typeof item.reps === "string" || typeof item.reps === "number"
           ? String(item.reps).slice(0, 30)
           : "",
+      weight:
+        typeof item.weight === "string" || typeof item.weight === "number"
+          ? String(item.weight).slice(0, 20)
+          : "",
     }))
-    .filter((ex) => ex.name.trim() !== "" || ex.sets.trim() !== "" || ex.reps.trim() !== "");
+    .filter(
+      (ex) =>
+        ex.name.trim() !== "" ||
+        ex.sets.trim() !== "" ||
+        ex.reps.trim() !== "" ||
+        (ex.weight ?? "").trim() !== "",
+    );
 }
 
 function normalizeEncounter(row: Record<string, unknown>): EnemyEncounter {

@@ -34,7 +34,10 @@ function summarizeRecentLogs(logs: WorkoutLog[], person: Person): string {
       const exText =
         l.exercises.length > 0
           ? l.exercises
-              .map((e) => `${e.name || "Exercise"} (${e.sets || "?"}x${e.reps || "?"})`)
+              .map(
+                (e) =>
+                  `${e.name || "Exercise"} (${e.weight ? `${e.weight}kg ` : ""}${e.sets || "?"}x${e.reps || "?"})`,
+              )
               .join(", ")
           : "No exercise rows";
       const noteText = l.notes.trim() ? ` | Notes: ${l.notes.trim()}` : "";
@@ -68,7 +71,9 @@ function analyzeWorkoutPatterns(logs: WorkoutLog[], person: Person) {
   );
 
   const yesterdayExercises =
-    personLogs[0]?.exercises.map((e) => `${e.name} (${e.sets}×${e.reps})`) ?? [];
+    personLogs[0]?.exercises.map(
+      (e) => `${e.name} (${e.weight ? `${e.weight}kg ` : ""}${e.sets}×${e.reps})`,
+    ) ?? [];
 
   return {
     recentCount: personLogs.length,

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Compass,
   Flame,
+  Swords,
 } from "lucide-react";
 import { addDays } from "@/lib/dates";
 import type { EnemyEncounter, WorkoutLog, WorkoutStatus } from "@/lib/types";
@@ -31,6 +32,7 @@ function tileStatus(status: WorkoutStatus | undefined, person: "preetam" | "rahi
 
 export function ExpeditionCalendar({
   logs,
+  encounters,
   today,
   startDate,
   selectedDate,
@@ -48,6 +50,20 @@ export function ExpeditionCalendar({
     }
     return map;
   }, [logs]);
+
+  // Enemy ambush outcome per date: failed beats active beats defeated,
+  // so a knock-back day is always visible at a glance.
+  const encounterByDate = useMemo(() => {
+    const map = new Map<string, "defeated" | "active" | "failed">();
+    const rank = { defeated: 0, active: 1, failed: 2 } as const;
+    for (const enc of encounters) {
+      const current = map.get(enc.encounter_date);
+      if (!current || rank[enc.status] > rank[current]) {
+        map.set(enc.encounter_date, enc.status);
+      }
+    }
+    return map;
+  }, [encounters]);
 
   const trailNodes = useMemo(() => {
     const nodes: Array<{ iso: string; dayNumber: number }> = [];
@@ -127,6 +143,9 @@ export function ExpeditionCalendar({
             <span className="inline-flex items-center gap-1">
               <Flame className="h-3 w-3 text-emerald-300" /> Rest
             </span>
+            <span className="inline-flex items-center gap-1">
+              <Swords className="h-3 w-3 text-rose-300" /> Ambush
+            </span>
           </div>
 
           <div className="inline-flex rounded-xl border border-[#2c463a] bg-[#0a1410]/85 p-0.5 text-xs">
@@ -185,7 +204,7 @@ export function ExpeditionCalendar({
                   </span>
 
                   <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-all ${
+                    className={`relative flex h-10 w-10 items-center justify-center rounded-full border-2 transition-all ${
                       isSelected
                         ? "border-emerald-300 bg-emerald-400 text-slate-950 scale-110 shadow-[0_0_16px_rgba(52,211,153,0.45)]"
                         : isToday
@@ -203,6 +222,20 @@ export function ExpeditionCalendar({
                       <Check className="h-4 w-4 stroke-[2.5]" />
                     ) : (
                       <span className="h-2 w-2 rounded-full bg-current" />
+                    )}
+                    {encounterByDate.has(node.iso) && (
+                      <span
+                        title={`Enemy ambush: ${encounterByDate.get(node.iso)}`}
+                        className={`absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border ${
+                          encounterByDate.get(node.iso) === "failed"
+                            ? "border-rose-400/70 bg-rose-950 text-rose-300"
+                            : encounterByDate.get(node.iso) === "defeated"
+                              ? "border-emerald-400/70 bg-emerald-950 text-emerald-300"
+                              : "border-amber-400/70 bg-amber-950 text-amber-300"
+                        }`}
+                      >
+                        <Swords className="h-2.5 w-2.5" />
+                      </span>
                     )}
                   </div>
 
@@ -267,11 +300,23 @@ export function ExpeditionCalendar({
                   } ${isBeforeStart || isFuture ? "opacity-50" : ""}`}
                 >
                   <span
-                    className={`font-mono text-[11px] leading-none ${
+                    className={`inline-flex items-center gap-1 font-mono text-[11px] leading-none ${
                       isToday ? "font-bold text-amber-300" : "text-emerald-50"
                     }`}
                   >
                     {cell.dayNum}
+                    {encounterByDate.has(cell.iso) && (
+                      <Swords
+                        aria-label={`Enemy ambush: ${encounterByDate.get(cell.iso)}`}
+                        className={`h-3 w-3 ${
+                          encounterByDate.get(cell.iso) === "failed"
+                            ? "text-rose-300"
+                            : encounterByDate.get(cell.iso) === "defeated"
+                              ? "text-emerald-300"
+                              : "text-amber-300"
+                        }`}
+                      />
+                    )}
                   </span>
                   <div className="flex w-full items-center justify-center gap-1">
                     <span className={`h-1.5 w-3 rounded-full ${tileStatus(entry?.preetam, "preetam")}`} />

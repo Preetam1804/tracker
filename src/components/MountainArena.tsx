@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import {
   Bell,
   Bot,
@@ -16,8 +16,43 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { nextCampLabel } from "@/lib/camps";
 import type { Person, PersonStats, WorkoutStatus } from "@/lib/types";
 import { Mountain3DCanvas, type CameraFocus } from "./Mountain3DCanvas";
+import { MountainFallback } from "./MountainFallback";
+
+/** True only if this browser can actually create a WebGL context. */
+function webglSupported(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(
+      window.WebGLRenderingContext &&
+        (canvas.getContext("webgl2") || canvas.getContext("webgl")),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** If the 3D scene throws for any reason, swap in the 2D mountain. */
+class MountainErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.warn("3D mountain failed, using 2D fallback:", error.message);
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 interface MountainArenaProps {
   stats: Record<Person, PersonStats>;
@@ -109,6 +144,10 @@ function FloatingHudCard({
         </span>
       </div>
 
+      <div className="mt-1 text-[11px] font-medium text-emerald-100/65">
+        ⛺ {nextCampLabel(stat.altitude)}
+      </div>
+
       <div className="mt-3 flex items-center gap-1.5">
         <button
           type="button"
@@ -177,6 +216,15 @@ export function MountainArena({
 }: MountainArenaProps) {
   const [cameraFocus, setCameraFocus] = useState<CameraFocus>("overview");
   const [zoomSignal, setZoomSignal] = useState({ seq: 0, delta: 0 });
+  // null = not checked yet (SSR/first paint), then true/false.
+  const [canRender3D, setCanRender3D] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    // Browser-only capability check; must run after mount so the first
+    // client render matches SSR (which renders the 2D fallback).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCanRender3D(webglSupported());
+  }, []);
 
   const nudgeZoom = (delta: number) => {
     setZoomSignal((prev) => ({ seq: prev.seq + 1, delta }));
@@ -184,16 +232,34 @@ export function MountainArena({
 
   return (
     <>
-      {/* Fixed Full-Viewport 3D Mountain & Forest Backdrop (never breaks on scroll!) */}
+      {/* Fixed Full-Viewport Mountain & Forest Backdrop (never breaks on scroll!) */}
       <div className="fixed inset-0 z-0">
-        <Mountain3DCanvas
-          preetamAltitude={stats.preetam.altitude}
-          rahityaAltitude={stats.rahitya.altitude}
-          cameraFocus={cameraFocus}
-          zoomDeltaSignal={zoomSignal}
-          scrollProgressRef={scrollProgressRef}
-          onSelectClimber={(p) => setCameraFocus(p)}
-        />
+        {canRender3D ? (
+          <MountainErrorBoundary
+            fallback={
+              <MountainFallback
+                preetamAltitude={stats.preetam.altitude}
+                rahityaAltitude={stats.rahitya.altitude}
+                onSelectClimber={(p) => setCameraFocus(p)}
+              />
+            }
+          >
+            <Mountain3DCanvas
+              preetamAltitude={stats.preetam.altitude}
+              rahityaAltitude={stats.rahitya.altitude}
+              cameraFocus={cameraFocus}
+              zoomDeltaSignal={zoomSignal}
+              scrollProgressRef={scrollProgressRef}
+              onSelectClimber={(p) => setCameraFocus(p)}
+            />
+          </MountainErrorBoundary>
+        ) : (
+          <MountainFallback
+            preetamAltitude={stats.preetam.altitude}
+            rahityaAltitude={stats.rahitya.altitude}
+            onSelectClimber={(p) => setCameraFocus(p)}
+          />
+        )}
       </div>
 
       {/* Smooth Forest-Mist Veil that deepens organically as you scroll into the logs */}

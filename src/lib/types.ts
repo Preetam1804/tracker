@@ -11,6 +11,8 @@ export interface ExerciseEntry {
   name: string;
   sets: string;
   reps: string;
+  /** Load in kg, free text so "BW", "20x2" etc. also work. Optional for old logs. */
+  weight?: string;
 }
 
 export interface WorkoutLog {

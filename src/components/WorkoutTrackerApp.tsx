@@ -206,6 +206,40 @@ export function WorkoutTrackerApp() {
     return map;
   }, [data]);
 
+  // Exercise names each person has used before (autocomplete) and their
+  // most recent workout before a given date (one-tap copy).
+  const knownExercisesByPerson = useMemo(() => {
+    const result: Record<Person, string[]> = { preetam: [], rahitya: [] };
+    if (!data) return result;
+    for (const person of ["preetam", "rahitya"] as const) {
+      const names = new Set<string>();
+      for (const log of data.logs) {
+        if (log.person !== person) continue;
+        for (const ex of log.exercises) {
+          if (ex.name.trim()) names.add(ex.name.trim());
+        }
+      }
+      result[person] = Array.from(names).sort((a, b) => a.localeCompare(b));
+    }
+    return result;
+  }, [data]);
+
+  const previousExercisesFor = useCallback(
+    (person: Person, isoDate: string) => {
+      if (!data) return [];
+      const earlier = data.logs
+        .filter(
+          (l) =>
+            l.person === person &&
+            l.log_date < isoDate &&
+            l.exercises.length > 0,
+        )
+        .sort((a, b) => b.log_date.localeCompare(a.log_date));
+      return earlier[0]?.exercises ?? [];
+    },
+    [data],
+  );
+
   const jumpToDate = (isoDate: string) => {
     setSelectedDate(isoDate);
     setTimeout(() => {
@@ -323,7 +357,7 @@ export function WorkoutTrackerApp() {
 
           <ExpeditionCalendar
             logs={data.logs}
-            encounters={[]}
+            encounters={data.encounters}
             today={data.today}
             startDate={data.settings.start_date}
             selectedDate={selectedDate}
@@ -467,6 +501,8 @@ export function WorkoutTrackerApp() {
                           isSelected={isSelected}
                           log={preetamLog}
                           isSaving={savingKey === `preetam:${isoDate}`}
+                          previousExercises={previousExercisesFor("preetam", isoDate)}
+                          knownExercises={knownExercisesByPerson.preetam}
                           onSave={handleSaveLog}
                         />
                       )}
@@ -480,6 +516,8 @@ export function WorkoutTrackerApp() {
                           isSelected={isSelected}
                           log={rahityaLog}
                           isSaving={savingKey === `rahitya:${isoDate}`}
+                          previousExercises={previousExercisesFor("rahitya", isoDate)}
+                          knownExercises={knownExercisesByPerson.rahitya}
                           onSave={handleSaveLog}
                         />
                       )}

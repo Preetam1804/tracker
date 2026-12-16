@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Outfit, Plus_Jakarta_Sans } from "next/font/google";
+import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -24,6 +25,19 @@ export const metadata: Metadata = {
   title: "Ascent 180: Preetam & Rahitya — 3D Summit Workout Tracker",
   description:
     "180-day 3D mountain climb and shared daily workout log for Preetam and Rahitya.",
+  applicationName: "Ascent 180",
+  appleWebApp: {
+    capable: true,
+    title: "Ascent 180",
+    statusBarStyle: "black-translucent",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b1512",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -34,6 +48,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full bg-[#0b1512] text-[#edf5f0] font-sans selection:bg-emerald-500/30 selection:text-emerald-100">
         {children}
+        <ServiceWorkerRegister />
       </body>
     </html>
   );
