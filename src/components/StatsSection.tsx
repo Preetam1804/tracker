@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { BarChart3, Crown, Download, Flame, Share2, Trophy } from "lucide-react";
+import { daysRemaining } from "@/lib/achievements";
 import { CAMPS, nextCampLabel } from "@/lib/camps";
 import {
   formatVolume,
@@ -405,6 +406,16 @@ export function StatsSection({
 
       <div className="mt-4">
         <RaceBar stats={stats} />
+        <p className="mt-2.5 text-center text-[11px] text-emerald-100/60">
+          {(() => {
+            const left = daysRemaining(startDate, today);
+            const pace = (person: Person) =>
+              left > 0
+                ? ((180 - stats[person].altitude) / left).toFixed(2)
+                : "—";
+            return `${left} days to the summit deadline · pace needed: Preetam ${pace("preetam")} steps/day · Rahitya ${pace("rahitya")} steps/day (1.00 = train every day)`;
+          })()}
+        </p>
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">

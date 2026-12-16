@@ -28,6 +28,7 @@ import type {
   WorkoutStatus,
 } from "@/lib/types";
 import { AchievementsSection } from "./AchievementsSection";
+import { AmbushSection } from "./AmbushSection";
 import { ExpeditionCalendar } from "./ExpeditionCalendar";
 import { InstallPrompt } from "./InstallPrompt";
 import { MountainArena } from "./MountainArena";
@@ -236,6 +237,50 @@ export function WorkoutTrackerApp() {
       status,
       exercises: existing?.exercises ?? [],
       notes: existing?.notes ?? "",
+    });
+  };
+
+  const handleResolveEncounter = async (
+    id: string,
+    status: "defeated" | "failed",
+  ) => {
+    const res = await fetch("/api/encounters", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || "Failed to resolve encounter");
+    if (status === "defeated") playGameSfx("defeat", sfxEnabled);
+    else playGameSfx("knockback", sfxEnabled);
+    setData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        encounters: prev.encounters.map((e) =>
+          e.id === json.encounter.id ? json.encounter : e,
+        ),
+        stats: json.stats ?? prev.stats,
+      };
+    });
+  };
+
+  const handleSummonEncounter = async (person: Person) => {
+    const res = await fetch("/api/encounters", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ person }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || "Failed to summon challenge");
+    playGameSfx("summon", sfxEnabled);
+    setData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        encounters: [json.encounter, ...prev.encounters],
+        stats: json.stats ?? prev.stats,
+      };
     });
   };
 
@@ -452,6 +497,13 @@ export function WorkoutTrackerApp() {
             startDate={data.settings.start_date}
             selectedDate={selectedDate}
             onSelectDate={jumpToDate}
+          />
+
+          <AmbushSection
+            encounters={data.encounters}
+            today={data.today}
+            onResolve={handleResolveEncounter}
+            onSummon={handleSummonEncounter}
           />
 
           <StatsSection
