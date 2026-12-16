@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { BarChart3, Crown, Flame, Trophy } from "lucide-react";
+import { BarChart3, Crown, Download, Flame, Share2, Trophy } from "lucide-react";
 import { CAMPS, nextCampLabel } from "@/lib/camps";
 import {
   formatVolume,
@@ -286,6 +286,45 @@ function PrBoard({
   );
 }
 
+function downloadCsv(logs: WorkoutLog[]) {
+  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  const rows: string[] = [
+    "date,person,status,exercise,sets,reps,weight_kg,notes",
+  ];
+  const sorted = [...logs].sort(
+    (a, b) =>
+      a.log_date.localeCompare(b.log_date) || a.person.localeCompare(b.person),
+  );
+  for (const log of sorted) {
+    if (log.exercises.length === 0) {
+      rows.push(
+        [log.log_date, log.person, log.status, "", "", "", "", escape(log.notes)].join(","),
+      );
+    }
+    for (const ex of log.exercises) {
+      rows.push(
+        [
+          log.log_date,
+          log.person,
+          log.status,
+          escape(ex.name),
+          escape(ex.sets),
+          escape(ex.reps),
+          escape(ex.weight ?? ""),
+          escape(log.notes),
+        ].join(","),
+      );
+    }
+  }
+  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "ascent-180-logs.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function StatsSection({
   logs,
   stats,
@@ -325,16 +364,43 @@ export function StatsSection({
             Expedition Stats
           </h3>
         </div>
-        {leader ? (
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200">
-            <Crown className="h-3.5 w-3.5" />
-            {leader} leads by {gap.toFixed(1)} steps
-          </span>
-        ) : (
-          <span className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
-            Dead even — nobody blink first
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {leader ? (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+              <Crown className="h-3.5 w-3.5" />
+              {leader} leads by {gap.toFixed(1)} steps
+            </span>
+          ) : (
+            <span className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+              Dead even — nobody blink first
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => downloadCsv(logs)}
+            title="Download all logs as CSV"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#345143] bg-[#0d1915]/80 px-2.5 py-1 text-[11px] font-bold text-emerald-100 hover:border-[#4b7260] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" /> CSV
+          </button>
+          {(["preetam", "rahitya"] as const).map((p) => (
+            <a
+              key={p}
+              href={`/api/share-card?person=${p}`}
+              target="_blank"
+              rel="noreferrer"
+              title={`Open ${p === "preetam" ? "Preetam" : "Rahitya"}'s share card image`}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                p === "preetam"
+                  ? "border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                  : "border-sky-400/40 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20"
+              }`}
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              {p === "preetam" ? "Preetam" : "Rahitya"} card
+            </a>
+          ))}
+        </div>
       </div>
 
       <div className="mt-4">

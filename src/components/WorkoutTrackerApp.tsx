@@ -20,6 +20,7 @@ import type {
   WorkoutLog,
   WorkoutStatus,
 } from "@/lib/types";
+import { AchievementsSection } from "./AchievementsSection";
 import { ExpeditionCalendar } from "./ExpeditionCalendar";
 import { MountainArena } from "./MountainArena";
 import { SettingsModal } from "./SettingsModal";
@@ -371,6 +372,14 @@ export function WorkoutTrackerApp() {
             startDate={data.settings.start_date}
             today={data.today}
             onSelectDate={jumpToDate}
+          />
+
+          <AchievementsSection
+            logs={data.logs}
+            stats={data.stats}
+            encounters={data.encounters}
+            startDate={data.settings.start_date}
+            today={data.today}
           />
 
           <section aria-label="Daily Field Log Sheet" className="space-y-3">
