@@ -33,6 +33,134 @@ export function logVolume(log: WorkoutLog): number {
   return log.exercises.reduce((sum, ex) => sum + exerciseVolume(ex), 0);
 }
 
+/**
+ * Bodyweight training logs effort in the reps field with a unit:
+ * "12" (reps), "50 sec" / "1 min" (hold time), "2 km" / "60 m" (distance).
+ * Ranges like "50m-80m" count the top end — that is the set they aimed for.
+ * Plain numbers stay reps, so weighted and bodyweight logs share one field
+ * without a 2 km jog ever counting as 2 reps.
+ */
+export type EffortKind = "reps" | "seconds" | "km";
+
+export interface Effort {
+  kind: EffortKind;
+  /** Per-set value: reps, seconds, or kilometres. */
+  value: number;
+}
+
+export function parseEffort(reps: string | undefined): Effort | null {
+  if (!reps) return null;
+  const text = reps.trim().toLowerCase();
+  const numbers = text.match(/\d+(\.\d+)?/g)?.map(Number) ?? [];
+  if (numbers.length === 0) return null;
+  const value = Math.max(...numbers);
+  if (!(value > 0)) return null;
+  if (/(km|kms|kilomet)/.test(text)) return { kind: "km", value };
+  if (/\d\s*m\b/.test(text) && !/\bmin/.test(text))
+    return { kind: "km", value: value / 1000 };
+  if (/(min|mins|minute)/.test(text)) return { kind: "seconds", value: value * 60 };
+  if (/(sec|secs|second)/.test(text)) return { kind: "seconds", value };
+  return { kind: "reps", value };
+}
+
+/** Plain-rep total of one log (sets × reps), ignoring holds and distance. */
+export function logReps(log: WorkoutLog): number {
+  return log.exercises.reduce((sum, ex) => {
+    const effort = parseEffort(ex.reps);
+    const sets = parseNum(ex.sets);
+    return effort?.kind === "reps" && sets ? sum + sets * effort.value : sum;
+  }, 0);
+}
+
+export interface EffortRecord {
+  exercise: string;
+  kind: EffortKind;
+  /** Best single-set value ever logged. */
+  value: number;
+  sets: string;
+  reps: string;
+  date: string;
+  isNew: boolean;
+  timesLogged: number;
+}
+
+/**
+ * Best single set per exercise for unweighted work — most push ups in a set,
+ * longest wall hold, longest run. Weighted lifts keep their kg PRs above;
+ * an exercise logged with kg is skipped here so it is not double-counted.
+ */
+export function effortRecords(
+  logs: WorkoutLog[],
+  person: Person,
+  today: string,
+): EffortRecord[] {
+  const mine = logs
+    .filter((l) => l.person === person)
+    .sort((a, b) => a.log_date.localeCompare(b.log_date));
+
+  const byKey = new Map<
+    string,
+    { best: EffortRecord; previousBestDate: string | null; count: number }
+  >();
+
+  for (const log of mine) {
+    for (const ex of log.exercises) {
+      const name = ex.name.trim();
+      if (!name || parseNum(ex.weight)) continue;
+      const effort = parseEffort(ex.reps);
+      if (!effort) continue;
+      const key = `${name.toLowerCase()}|${effort.kind}`;
+      const entry = byKey.get(key) ?? {
+        best: null as unknown as EffortRecord,
+        previousBestDate: null,
+        count: 0,
+      };
+      entry.count += 1;
+      if (!entry.best || effort.value > entry.best.value) {
+        entry.previousBestDate = entry.best ? entry.best.date : null;
+        entry.best = {
+          exercise: name,
+          kind: effort.kind,
+          value: effort.value,
+          sets: ex.sets,
+          reps: ex.reps,
+          date: log.log_date,
+          isNew: false,
+          timesLogged: entry.count,
+        };
+      }
+      byKey.set(key, entry);
+    }
+  }
+
+  return Array.from(byKey.values())
+    .map((entry) => ({
+      ...entry.best,
+      timesLogged: entry.count,
+      isNew:
+        entry.previousBestDate !== null &&
+        diffDays(entry.best.date, today) <= 7 &&
+        diffDays(entry.best.date, today) >= 0,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.isNew) - Number(a.isNew) || b.date.localeCompare(a.date),
+    );
+}
+
+/** 50 → "50 sec", 90 → "1 min 30 sec", 2 → "2 km", 0.06 → "60 m", 12 → "12 reps". */
+export function formatEffort(kind: EffortKind, value: number): string {
+  if (kind === "reps") return `${Math.round(value)} reps`;
+  if (kind === "km")
+    return value >= 1 ? `${Number(value.toFixed(2))} km` : `${Math.round(value * 1000)} m`;
+  if (value >= 60) {
+    const mins = Math.floor(value / 60);
+    const secs = Math.round(value % 60);
+    return secs ? `${mins} min ${secs} sec` : `${mins} min`;
+  }
+  return `${Math.round(value)} sec`;
+}
+
 export interface PersonalRecord {
   exercise: string;
   weightKg: number;
@@ -115,6 +243,9 @@ export interface WeekBucket {
   label: string;
   preetamVolumeKg: number;
   rahityaVolumeKg: number;
+  /** Plain reps (sets × reps) — the bodyweight counterpart of volume. */
+  preetamReps: number;
+  rahityaReps: number;
   preetamWorkouts: number;
   rahityaWorkouts: number;
 }
@@ -144,6 +275,8 @@ export function weeklyTrend(
       }),
       preetamVolumeKg: 0,
       rahityaVolumeKg: 0,
+      preetamReps: 0,
+      rahityaReps: 0,
       preetamWorkouts: 0,
       rahityaWorkouts: 0,
     });
@@ -154,9 +287,11 @@ export function weeklyTrend(
     if (!bucket) continue;
     if (log.person === "preetam") {
       bucket.preetamVolumeKg += logVolume(log);
+      bucket.preetamReps += logReps(log);
       if (log.status === "done") bucket.preetamWorkouts += 1;
     } else {
       bucket.rahityaVolumeKg += logVolume(log);
+      bucket.rahityaReps += logReps(log);
       if (log.status === "done") bucket.rahityaWorkouts += 1;
     }
   }
@@ -166,7 +301,10 @@ export function weeklyTrend(
 export interface PersonTotals {
   totalVolumeKg: number;
   totalSets: number;
+  /** Plain reps only — holds and distance are tracked separately below. */
   totalReps: number;
+  totalHoldSeconds: number;
+  totalDistanceKm: number;
   exercisesLogged: number;
   biggestDayKg: number;
   biggestDayDate: string | null;
@@ -177,6 +315,8 @@ export function personTotals(logs: WorkoutLog[], person: Person): PersonTotals {
     totalVolumeKg: 0,
     totalSets: 0,
     totalReps: 0,
+    totalHoldSeconds: 0,
+    totalDistanceKm: 0,
     exercisesLogged: 0,
     biggestDayKg: 0,
     biggestDayDate: null,
@@ -192,10 +332,15 @@ export function personTotals(logs: WorkoutLog[], person: Person): PersonTotals {
     for (const ex of log.exercises) {
       if (!ex.name.trim()) continue;
       totals.exercisesLogged += 1;
-      totals.totalSets += parseNum(ex.sets) ?? 0;
-      const sets = parseNum(ex.sets);
-      const reps = parseNum(ex.reps);
-      if (sets && reps) totals.totalReps += sets * reps;
+      const sets = parseNum(ex.sets) ?? 0;
+      totals.totalSets += sets;
+      const effort = parseEffort(ex.reps);
+      if (effort && sets) {
+        if (effort.kind === "reps") totals.totalReps += sets * effort.value;
+        else if (effort.kind === "seconds")
+          totals.totalHoldSeconds += sets * effort.value;
+        else totals.totalDistanceKm += sets * effort.value;
+      }
     }
   }
   return totals;

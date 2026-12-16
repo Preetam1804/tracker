@@ -5,6 +5,8 @@ import { BarChart3, Crown, Download, Flame, Share2, Trophy } from "lucide-react"
 import { daysRemaining } from "@/lib/achievements";
 import { CAMPS, nextCampLabel } from "@/lib/camps";
 import {
+  effortRecords,
+  formatEffort,
   formatVolume,
   heatmapWeeks,
   personalRecords,
@@ -158,18 +160,33 @@ function Heatmap({
 
 function WeeklyChart({ logs, today }: { logs: WorkoutLog[]; today: string }) {
   const weeks = useMemo(() => weeklyTrend(logs, today, 8), [logs, today]);
-  const max = Math.max(
-    1,
-    ...weeks.flatMap((w) => [w.preetamVolumeKg, w.rahityaVolumeKg]),
-  );
-  const hasVolume = weeks.some(
+  // Bodyweight training has no kg volume — chart total reps instead so the
+  // section is alive from day one, and switch to kg if weights get logged.
+  const useVolume = weeks.some(
     (w) => w.preetamVolumeKg > 0 || w.rahityaVolumeKg > 0,
   );
+  const value = (week: (typeof weeks)[number], person: Person) =>
+    useVolume
+      ? person === "preetam"
+        ? week.preetamVolumeKg
+        : week.rahityaVolumeKg
+      : person === "preetam"
+        ? week.preetamReps
+        : week.rahityaReps;
+  const format = (v: number) =>
+    useVolume ? formatVolume(v) : `${Math.round(v)} reps`;
+  const max = Math.max(
+    1,
+    ...weeks.flatMap((w) => [value(w, "preetam"), value(w, "rahitya")]),
+  );
+  const hasData = weeks.some(
+    (w) => value(w, "preetam") > 0 || value(w, "rahitya") > 0,
+  );
 
-  if (!hasVolume) {
+  if (!hasData) {
     return (
       <p className="text-xs text-emerald-100/60">
-        Log weights (kg) with your sets and reps and your weekly lifting volume
+        Log sets and reps — bodyweight counts too — and your weekly training
         chart will appear here.
       </p>
     );
@@ -185,17 +202,17 @@ function WeeklyChart({ logs, today }: { logs: WorkoutLog[]; today: string }) {
           >
             <div className="flex h-24 w-full items-end justify-center gap-1">
               <div
-                title={`Preetam · week of ${week.label} · ${formatVolume(week.preetamVolumeKg)} · ${week.preetamWorkouts} workouts`}
+                title={`Preetam · week of ${week.label} · ${format(value(week, "preetam"))} · ${week.preetamWorkouts} workouts`}
                 className="w-3 rounded-t bg-amber-400/90 transition-all duration-500 sm:w-4"
                 style={{
-                  height: `${Math.max(2, (week.preetamVolumeKg / max) * 100)}%`,
+                  height: `${Math.max(2, (value(week, "preetam") / max) * 100)}%`,
                 }}
               />
               <div
-                title={`Rahitya · week of ${week.label} · ${formatVolume(week.rahityaVolumeKg)} · ${week.rahityaWorkouts} workouts`}
+                title={`Rahitya · week of ${week.label} · ${format(value(week, "rahitya"))} · ${week.rahityaWorkouts} workouts`}
                 className="w-3 rounded-t bg-sky-400/90 transition-all duration-500 sm:w-4"
                 style={{
-                  height: `${Math.max(2, (week.rahityaVolumeKg / max) * 100)}%`,
+                  height: `${Math.max(2, (value(week, "rahitya") / max) * 100)}%`,
                 }}
               />
             </div>
@@ -212,7 +229,11 @@ function WeeklyChart({ logs, today }: { logs: WorkoutLog[]; today: string }) {
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm bg-sky-400" /> Rahitya
         </span>
-        <span className="text-emerald-100/50">weekly volume (sets × reps × kg)</span>
+        <span className="text-emerald-100/50">
+          {useVolume
+            ? "weekly volume (sets × reps × kg)"
+            : "weekly total reps (sets × reps, bodyweight counts)"}
+        </span>
       </div>
     </div>
   );
@@ -233,6 +254,10 @@ function PrBoard({
     () => personalRecords(logs, person, today),
     [logs, person, today],
   );
+  const efforts = useMemo(
+    () => effortRecords(logs, person, today),
+    [logs, person, today],
+  );
 
   return (
     <div
@@ -244,13 +269,38 @@ function PrBoard({
           {label}&apos;s PRs
         </span>
       </div>
-      {records.length === 0 ? (
+      {records.length === 0 && efforts.length === 0 ? (
         <p className="text-xs leading-relaxed text-emerald-100/60">
-          No weighted lifts logged yet. Add kg next to your sets and reps and
-          personal records will show up here automatically.
+          No records yet. Log sets and reps — push ups, holds, runs, or kg
+          lifts — and your best set per exercise shows up here automatically.
         </p>
       ) : (
         <ul className="divide-y divide-[#22392f]">
+          {efforts.slice(0, 8).map((pr) => (
+            <li
+              key={`${pr.exercise}-${pr.kind}`}
+              className="flex items-center justify-between gap-2 py-2"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-xs font-semibold text-white">
+                    {pr.exercise}
+                  </span>
+                  {pr.isNew && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-500 px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide text-white">
+                      <Flame className="h-2.5 w-2.5" /> New PR
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-emerald-100/55">
+                  best set · {pr.sets}×{pr.reps} · {pr.date}
+                </div>
+              </div>
+              <span className="shrink-0 font-mono text-sm font-bold text-white">
+                {formatEffort(pr.kind, pr.value)}
+              </span>
+            </li>
+          ))}
           {records.slice(0, 8).map((pr) => (
             <li
               key={pr.exercise}
@@ -454,10 +504,12 @@ export function StatsSection({
                 </div>
                 <div>
                   <div className="font-mono text-base font-bold text-white">
-                    {formatVolume(t.totalVolumeKg)}
+                    {t.totalVolumeKg > 0
+                      ? formatVolume(t.totalVolumeKg)
+                      : t.totalSets}
                   </div>
                   <div className="text-[10px] font-medium text-emerald-100/55">
-                    total volume
+                    {t.totalVolumeKg > 0 ? "total volume" : "total sets"}
                   </div>
                 </div>
                 <div>
@@ -469,7 +521,28 @@ export function StatsSection({
                   </div>
                 </div>
               </div>
-              {t.biggestDayDate && (
+              {(t.totalHoldSeconds > 0 || t.totalDistanceKm > 0) && (
+                <div className="mt-2.5 text-center text-[11px] text-emerald-100/60">
+                  {t.totalHoldSeconds > 0 && (
+                    <>
+                      Holds:{" "}
+                      <span className="font-semibold text-emerald-100">
+                        {formatEffort("seconds", t.totalHoldSeconds)}
+                      </span>
+                    </>
+                  )}
+                  {t.totalHoldSeconds > 0 && t.totalDistanceKm > 0 && " · "}
+                  {t.totalDistanceKm > 0 && (
+                    <>
+                      Distance:{" "}
+                      <span className="font-semibold text-emerald-100">
+                        {formatEffort("km", t.totalDistanceKm)}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+              {t.biggestDayDate && t.biggestDayKg > 0 && (
                 <div className="mt-2.5 text-center text-[11px] text-emerald-100/60">
                   Biggest day:{" "}
                   <span className="font-semibold text-emerald-100">
@@ -516,7 +589,7 @@ export function StatsSection({
 
       <div className="mt-6">
         <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-emerald-100/70">
-          Weekly lifting volume
+          Weekly training
         </h4>
         <WeeklyChart logs={logs} today={today} />
       </div>

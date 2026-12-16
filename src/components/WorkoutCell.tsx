@@ -37,7 +37,72 @@ interface WorkoutCellProps {
 
 type TemplateExercise = Omit<ExerciseEntry, "id">;
 
-const QUICK_TEMPLATES: Array<{ label: string; exercises: TemplateExercise[] }> = [
+/**
+ * Quick-add templates, bodyweight first — that is how Preetam and Rahitya
+ * actually train (push ups, sprints, holds, jogging). Gym splits stay below
+ * for days they do use weights. Reps are free text, so holds ("50 sec"),
+ * runs ("2 km") and sprints ("60 m") log in the same field as plain reps.
+ */
+const QUICK_TEMPLATE_GROUPS: Array<{
+  group: string;
+  templates: Array<{ label: string; exercises: TemplateExercise[] }>;
+}> = [
+  {
+    group: "Bodyweight",
+    templates: [
+      {
+        label: "BW Push",
+        exercises: [
+          { name: "Push Ups", sets: "3", reps: "12", weight: "" },
+          { name: "Pike Push Ups", sets: "3", reps: "8", weight: "" },
+          { name: "Diamond Push Ups", sets: "3", reps: "10", weight: "" },
+          { name: "Wall Hold", sets: "2", reps: "50 sec", weight: "" },
+          { name: "Plank", sets: "3", reps: "45 sec", weight: "" },
+        ],
+      },
+      {
+        label: "BW Legs",
+        exercises: [
+          { name: "Squats", sets: "3", reps: "15", weight: "" },
+          { name: "Bulgarian Split Squat Hold", sets: "2", reps: "20 sec", weight: "" },
+          { name: "Lunges", sets: "3", reps: "10", weight: "" },
+          { name: "Calf Raises", sets: "3", reps: "20", weight: "" },
+          { name: "Wall Sit", sets: "2", reps: "45 sec", weight: "" },
+        ],
+      },
+      {
+        label: "BW Full Body",
+        exercises: [
+          { name: "Push Ups", sets: "3", reps: "12", weight: "" },
+          { name: "Squats", sets: "3", reps: "15", weight: "" },
+          { name: "Bird Dog", sets: "3", reps: "10", weight: "" },
+          { name: "Plank", sets: "3", reps: "45 sec", weight: "" },
+          { name: "Frog Pose", sets: "1", reps: "45 sec", weight: "" },
+        ],
+      },
+      {
+        label: "Run / Athletic",
+        exercises: [
+          { name: "Jogging", sets: "1", reps: "2 km", weight: "" },
+          { name: "Sprints", sets: "5", reps: "60 m", weight: "" },
+          { name: "Skipping", sets: "3", reps: "1 min", weight: "" },
+          { name: "Calf Raises", sets: "3", reps: "20", weight: "" },
+        ],
+      },
+      {
+        label: "Core / Holds",
+        exercises: [
+          { name: "Plank", sets: "3", reps: "60 sec", weight: "" },
+          { name: "Wall Hold", sets: "2", reps: "50 sec", weight: "" },
+          { name: "Bird Dog", sets: "3", reps: "10", weight: "" },
+          { name: "Hollow Hold", sets: "3", reps: "30 sec", weight: "" },
+        ],
+      },
+    ],
+  },
+  {
+    group: "Gym",
+    templates: [
   {
     label: "Push",
     exercises: [
@@ -96,6 +161,8 @@ const QUICK_TEMPLATES: Array<{ label: string; exercises: TemplateExercise[] }> =
       { name: "Plank", sets: "3", reps: "60 sec", weight: "" },
       { name: "Hanging Leg Raises", sets: "3", reps: "12", weight: "" },
       { name: "Russian Twists", sets: "3", reps: "20", weight: "" },
+    ],
+  },
     ],
   },
 ];
@@ -369,7 +436,7 @@ export function WorkoutCell({
               </div>
             ) : (
               <p className="text-xs font-medium text-emerald-100/55 hover:text-emerald-100">
-                + Log exercises, sets, reps, weight &amp; workout notes
+                + Log exercises — reps, holds (50 sec), distance (2 km) &amp; notes
               </p>
             )}
           </button>
@@ -378,10 +445,7 @@ export function WorkoutCell({
         {expanded && (
           <div className="space-y-3">
             {exercises.length === 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-emerald-100/65">
-                  Quick add:
-                </span>
+              <div className="space-y-1.5">
                 {previousExercises.length > 0 && (
                   <button
                     type="button"
@@ -391,15 +455,22 @@ export function WorkoutCell({
                     <Copy className="h-3 w-3" /> Copy last workout
                   </button>
                 )}
-                {QUICK_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.label}
-                    type="button"
-                    onClick={() => applyTemplate(tpl.exercises)}
-                    className="rounded-lg border border-[#324e41] bg-[#0b1511] px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:border-[#4b7260] cursor-pointer"
-                  >
-                    + {tpl.label}
-                  </button>
+                {QUICK_TEMPLATE_GROUPS.map(({ group, templates }) => (
+                  <div key={group} className="flex flex-wrap items-center gap-1.5">
+                    <span className="w-20 shrink-0 text-[11px] font-semibold text-emerald-100/65">
+                      {group}:
+                    </span>
+                    {templates.map((tpl) => (
+                      <button
+                        key={tpl.label}
+                        type="button"
+                        onClick={() => applyTemplate(tpl.exercises)}
+                        className="rounded-lg border border-[#324e41] bg-[#0b1511] px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:border-[#4b7260] cursor-pointer"
+                      >
+                        + {tpl.label}
+                      </button>
+                    ))}
+                  </div>
                 ))}
               </div>
             ) : (
