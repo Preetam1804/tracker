@@ -7,10 +7,17 @@ import {
   ArrowUp,
   CalendarPlus,
   Cloud,
+  CloudOff,
   HardDrive,
   Loader2,
 } from "lucide-react";
 import { diffDays, enumerateDates, formatReadableDate } from "@/lib/dates";
+import {
+  dequeueSave,
+  enqueueSave,
+  isNetworkError,
+  readQueue,
+} from "@/lib/offline-queue";
 import { playGameSfx } from "@/lib/sfx";
 import type {
   ExerciseEntry,
@@ -22,8 +29,10 @@ import type {
 } from "@/lib/types";
 import { AchievementsSection } from "./AchievementsSection";
 import { ExpeditionCalendar } from "./ExpeditionCalendar";
+import { InstallPrompt } from "./InstallPrompt";
 import { MountainArena } from "./MountainArena";
 import { SettingsModal } from "./SettingsModal";
+import { SplitPlanner } from "./SplitPlanner";
 import { StatsSection } from "./StatsSection";
 import { TrainerModal } from "./TrainerModal";
 import { WorkoutCell } from "./WorkoutCell";
@@ -43,6 +52,7 @@ export function WorkoutTrackerApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [coachPerson, setCoachPerson] = useState<Person | null>(null);
   const [hudFadeOpacity, setHudFadeOpacity] = useState(1);
+  const [queuedCount, setQueuedCount] = useState(0);
 
   const scrollProgressRef = useRef(0);
   const logsSectionRef = useRef<HTMLDivElement | null>(null);
@@ -143,12 +153,77 @@ export function WorkoutTrackerApp() {
       });
       setError(null);
     } catch (err) {
+      if (isNetworkError(err)) {
+        // Offline: park the save, show it locally, replay on reconnect.
+        const queue = enqueueSave(payload);
+        setQueuedCount(queue.length);
+        const optimistic: WorkoutLog = {
+          person: payload.person,
+          log_date: payload.log_date,
+          status: payload.status,
+          exercises: payload.exercises,
+          notes: payload.notes,
+          completed_at:
+            payload.status === "done" ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        };
+        setData((prev) => {
+          if (!prev) return prev;
+          const filtered = prev.logs.filter(
+            (l) =>
+              !(l.person === payload.person && l.log_date === payload.log_date),
+          );
+          return { ...prev, logs: [optimistic, ...filtered] };
+        });
+        if (payload.status === "done") playGameSfx("climb", sfxEnabled);
+        return;
+      }
       setError(err instanceof Error ? err.message : "Failed to save workout log");
       throw err;
     } finally {
       setSavingKey(null);
     }
   };
+
+  // Replay queued offline saves whenever connectivity returns.
+  const flushQueue = useCallback(async () => {
+    const queue = readQueue();
+    setQueuedCount(queue.length);
+    if (queue.length === 0 || !navigator.onLine) return;
+    let flushed = 0;
+    for (const item of queue) {
+      try {
+        const res = await fetch("/api/logs", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            person: item.person,
+            log_date: item.log_date,
+            status: item.status,
+            exercises: item.exercises,
+            notes: item.notes,
+          }),
+        });
+        if (!res.ok) break;
+        dequeueSave(item.person, item.log_date);
+        flushed += 1;
+      } catch {
+        break;
+      }
+    }
+    setQueuedCount(readQueue().length);
+    if (flushed > 0) void fetchTracker(true);
+  }, [fetchTracker]);
+
+  useEffect(() => {
+    // Syncs the queued-save count from localStorage on mount and replays
+    // the queue; browser-only state, so it must run after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void flushQueue();
+    const onOnline = () => void flushQueue();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [flushQueue]);
 
   const handleQuickStatus = async (person: Person, status: WorkoutStatus) => {
     if (!data) return;
@@ -344,6 +419,19 @@ export function WorkoutTrackerApp() {
             </button>
           </div>
 
+          <InstallPrompt />
+
+          {queuedCount > 0 && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-950/50 px-4 py-3 text-xs text-amber-200 backdrop-blur-md">
+              <CloudOff className="h-4 w-4 shrink-0" />
+              <span>
+                You&apos;re offline — {queuedCount} save{queuedCount === 1 ? "" : "s"}{" "}
+                queued on this device and will sync automatically when
+                you&apos;re back online. Altitude updates after sync.
+              </span>
+            </div>
+          )}
+
           {error && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-xs text-rose-200 backdrop-blur-md">
               <span>{error}</span>
@@ -381,6 +469,8 @@ export function WorkoutTrackerApp() {
             startDate={data.settings.start_date}
             today={data.today}
           />
+
+          <SplitPlanner today={data.today} />
 
           <section aria-label="Daily Field Log Sheet" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
