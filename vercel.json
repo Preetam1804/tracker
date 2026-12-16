@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "daily-workout-reminder": {
+      "schedule": "30 18 * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/reminders/run",
+      "requestMethod": "GET"
+    }
+  }
+}
